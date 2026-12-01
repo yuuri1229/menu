@@ -259,7 +259,11 @@ function LevelMeter({ status }: { status: StockStatus }) {
   return (
     <span className="flex gap-[3px]" aria-hidden>
       {[0, 1, 2].map((k) => (
-        <i key={k} className={clsx("block h-1.5 w-3 rounded-full", n < 0 ? "border-[1.5px] border-dashed border-ink-3" : k < n ? fill : "bg-surface-3")} />
+        <i
+          key={k}
+          className={clsx("block h-2 w-3.5", n < 0 ? "border-[1.5px] border-dashed border-ink-3" : k < n ? fill : status === "切れた" ? "border-[1.5px] border-danger" : "bg-surface-3")}
+          style={status === "切れた" ? { backgroundImage: "repeating-linear-gradient(135deg, var(--danger) 0 2px, transparent 2px 5px)" } : undefined}
+        />
       ))}
     </span>
   );
