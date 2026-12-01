@@ -12,6 +12,7 @@ import { formatFeedback, pendingFeedback } from "./feedback.mjs";
 import { buildReminder, jstDate } from "./notify.mjs";
 import { formatPlan, pendingPlans } from "./plans.mjs";
 import { formatReceipt, pendingReceipts } from "./receipts.mjs";
+import { planInventoryMerge } from "./inventory-merge.mjs";
 
 const HELP = `使い方: node scripts/db.mjs <コマンド> [引数]
 
@@ -32,6 +33,12 @@ const HELP = `使い方: node scripts/db.mjs <コマンド> [引数]
 
 レシート（写真から明細と在庫を記録したら receipts に登録待ちを作り、notify で知らせる。重さと期限はアプリで入れる）
   receipts [--all] [--json]        登録待ち（アプリでまだ重さ・期限を入れていない）のレシートを新しい順に出す
+
+在庫の品目まとめ（名前の括弧をメモへ移し、同じ品を1行にする。先に一覧を出して確認してから --apply）
+  inventory:merge [--groups ファイル] [--apply]
+                                   まとめる計画を出す。--groups は {"豚肉":["豚切落し","豚ロースとんかつ用"]} の形で、
+                                   名前が違っても同じ品目にしたい組。--apply で書き込む（消す在庫を指すレシート・
+                                   「作った」の記録は付け替える）
 
 書く（--dry-run で内容だけ確認、--force で参照切れを無視）
   upsert <ファイル|->              {"meals":[{...}], ...} を書き込む。
@@ -339,6 +346,27 @@ try {
         for (const r of list) console.log(formatReceipt(r));
         console.log(`\n${list.length}件。アプリで重さと期限を登録すると registeredAt が付く`);
       }
+      break;
+    }
+    case "inventory:merge": {
+      const gi = args.indexOf("--groups");
+      const extra = gi >= 0 && args[gi + 1] ? readInput(args[gi + 1]) : {};
+      const snap = await loadAll();
+      const plan = planInventoryMerge(snap, extra);
+      for (const l of plan.lines) console.log(l);
+      console.log(`\n名前を直す・統合する在庫 ${plan.writes.length}件、消す在庫 ${plan.deletes.length}件、付け替えるレシート ${plan.receipts.length}件・献立 ${plan.meals.length}件`);
+      if (!flags.has("--apply")) {
+        console.log("（まだ書き込んでいません。内容を確かめて、よければ --apply を付けて実行）");
+        break;
+      }
+      const ops = [
+        ...plan.writes.map((w) => ({ type: "set", c: "inventory", id: w.id, data: validate("inventory", w.data, { partial: true }), merge: true })),
+        ...plan.receipts.map((r) => ({ type: "set", c: "receipts", id: r.id, data: { items: r.items }, merge: true })),
+        ...plan.meals.map((m) => ({ type: "set", c: "meals", id: m.id, data: { consumed: m.consumed }, merge: true })),
+        ...plan.deletes.map((id) => ({ type: "delete", c: "inventory", id })),
+      ];
+      guardRefs(snap, ops);
+      await commit(ops);
       break;
     }
     case "upsert": {

@@ -31,7 +31,7 @@ node scripts/db.mjs help
 | `meals` | `title` `date` `slot`（朝食/昼食/夕食） `main` `sides` `memo` `recipe` `genre` `minutes` `done` `prepAhead` `ingredientIds` `consumed` | `recipe` は Markdown で「## 材料（分量つき）」「## 作り方」（番号付き）「## ポイント」。`title` の「＋」で主菜と副菜を分けて表示。食べた結果は `memo` に「【実績】…」、変更は「10/14変更：…」で始める。炊飯・予約・取り分け・解凍などの段取りは文に入れると「段取りメモ」に出る。`consumed` はアプリが書く（Claude は書かない）：アプリで「作った」が押されると、レシピの材料のうち在庫と同じ単位（g・個など）で書かれた物が在庫の `remaining` から自動で引かれ、引いた物・引けなかった物がここに残る（取り消すと戻る）。「作った」を押していない献立は材料が余っている扱いで、在庫は引かれない |
 | `ingredients` | `name` `category` `storage` `trip` `tripDate` `amount` `estimate` `bought` `memo` | `trip` は「① 10/12(月)」の形、`tripDate` はその日付。同じ回の食材は同じ `trip` にする。実績金額は明細から自動で計算されるので書かない |
 | `purchases` | `name` `amount`（税込） `store` `trip` `tripDate` `category`（食材/調味料・消耗品） `date` `carryOver` `memo` `receiptNo` `ingredientIds` | 米は `category: "食材"` で記録し、名前に米の銘柄を入れる（週予算から自動で除く） |
-| `inventory` | `name` `category` `storage` `status`（十分/残りわずか/切れた/要確認） `remaining` `memo` `seafood`（問題なし/要確認/NG） `bestBefore` `purchasedAt` | `remaining` は「200g」「3個」のように数と単位（個・g・本・袋・パック・枚・ml）だけで書くと、「作った」で自動で引ける。文章を入れると引けない（メモは `memo` へ） |
+| `inventory` | `name` `category` `storage` `status`（十分/残りわずか/切れた/要確認） `remaining` `memo` `seafood`（問題なし/要確認/NG） `bestBefore` `purchasedAt` `checkedAt` | **`name` は品目（納豆・卵・豚肉・食パンなど）で、メーカーや商品名は入れず `memo` に書く。同じ品目の在庫が既にあれば新しい行を作らず、その行を更新する**（数は足し、期限は一番近い日）。`checkedAt`（YYYY-MM-DD）は最後に確かめた日で、在庫を書き換えたら今日にする（アプリの在庫タブの「新しさゲージ」に使う。アプリは編集・「作った」・レシート登録・買い物前の確認で自動で更新する）。期限のない品（調味料・米・粉など）は `bestBefore` を入れない。`remaining` は「200g」「3個」のように数と単位（個・g・本・袋・パック・枚・ml）だけで書くと、「作った」で自動で引ける。文章を入れると引けない（メモは `memo` へ） |
 | `notes` | `title` `icon` `kind`（week/rules/page） `start` `end` `markdown` `editedAt` | 週のメモは id を `week-YYYY-MM-DD`（月曜の日付）、`kind: "week"`。食材のレシピ候補などは `kind: "page"`。好みの記録は id `preferences`、`kind: "page"`。本文は Markdown（見出し・箇条書き・`- [ ]`・表） |
 | `plans` | `date` `slots`（朝食/昼食/夕食の配列） `endDate` `endSlots` `kind`（外食/不在） `memo` `canceled` `uid` `updatedAt` `handledAt` | アプリの献立タブで登録する外食・家にいない予定。数日家を空けるときは `endDate`（帰宅日）を付け、`date` の日は `slots`、`endDate` の日は `endSlots`、その間の日は3食とも家で食べない（例：11/5 昼食・夕食〜11/7 朝食・昼食 なら 11/5 朝と 11/7 夜は家で食べる）。Claude は書き換えず、献立を組み直したら `plans:done` で `handledAt` を付けるだけ（取り消し `canceled: true` の予定は `plans:done` で消える）。書き直されると `handledAt` が空に戻る |
 | `receipts` | `store` `date` `total` `items`（`name` `amount` `inventoryId` `grams` `bestBefore`） `createdAt` `registeredAt` | レシートの写真から作る「重さと期限の登録待ち」。`grams` に数値を入れた品（肉など）はアプリで重さを入れる。`bestBefore` は品名からの目安。`inventoryId` は登録先の在庫。Claude は `registeredAt` を書かない（アプリが付ける） |
@@ -59,14 +59,14 @@ node scripts/db.mjs help
 
 **レシートの記録（「記録して」）**
 1. 1品1件で `purchases` に入れ、対応する食材の id を `ingredientIds` に入れる。外税のレシートは税込に直す。
-2. 買った食材の `bought` を `true` に、在庫に追加・更新して `status: "十分"` にする（新しい市販品は魚介の確認を `seafood` に）。
+2. 買った食材の `bought` を `true` に、在庫に追加・更新して `status: "十分"`・`checkedAt` を今日にする（同じ品目が在庫にあれば新しい行を作らず、その行の数を足してメモにメーカーを書く）（新しい市販品は魚介の確認を `seafood` に）。
 3. その週のノートの「実績と評価」に、予算との比較と対策を追記する（`markdown` を丸ごと渡して更新）。
 
 **レシートの写真を受け取ったとき（写真をこのプロジェクトに送ってもらう）**
 1. 写真から店・日付・品名・税込の金額・合計を読む。読みにくい所はユーザーに聞く。
 2. 上の「レシートの記録」の手順で `purchases`・食材の `bought`・在庫を記録する（在庫の `id` を控える）。
 3. `receipts` に1件作る（`createdAt` は今の時刻、`items` は買った品ごとに `name` `amount` と、在庫の `inventoryId`）。肉・魚介など重さで管理する品は `grams` に内容量の目安を、期限が大事な品（肉・卵・豆腐・乳製品・葉物など）は `bestBefore` に品名からの目安を入れる。日持ちする物は入れない。
-4. `node scripts/db.mjs notify "レシートを登録しました" "重さと期限を入れてください" --url "receipts/?id=<id>"` で知らせる。ユーザーが通知から開いて入れると、アプリが在庫の残量・期限を更新して `registeredAt` を付ける。`node scripts/db.mjs receipts` で登録待ちが見える。
+4. `node scripts/db.mjs notify "レシートを登録しました" "重さと期限を入れてください" --url "receipts/?id=<id>"` で知らせる。ユーザーが通知から開いて入れると、アプリが在庫の残量・期限を更新して `registeredAt` を付ける（期限のない品はアプリで「期限なし」を選べる。その場合は期限を登録しない）。`node scripts/db.mjs receipts` で登録待ちが見える。
 
 **献立の感想を反映する（土曜のルーティンの最初、または「感想を反映して」）**
 1. `node scripts/db.mjs feedback` で反映待ちの感想を読む（献立名・評価・タグ・本文・食材が出る）。
@@ -89,6 +89,9 @@ Claude は毎日7時・12時・21時に、反映待ちの予定（上の手順�
 
 **「○○が切れた」「○○は食べられた」などの連絡**
 在庫は `status` を変える。食べた結果は該当する献立の `memo` に【実績】として足し、ルールが変わるなら `notes/rules` の本文も直す。
+
+**在庫の品目まとめ（名前にメーカーが付いた行・同じ品の重複を直すとき）**
+`node scripts/db.mjs inventory:merge [--groups ファイル]` で計画（名前の括弧をメモへ移す・同じ品を1行にする）を出し、ユーザーに見せて確認をもらってから `--apply` を付けて実行する。本番データを変えるので、確認なしに `--apply` を付けない。
 
 ## プッシュ通知
 

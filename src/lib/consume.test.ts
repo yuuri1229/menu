@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseQty, planConsume, planRestore } from "./consume.ts";
 
 const stock = (id: string, name: string, remaining: string, status: "十分" | "切れた" = "十分") =>
-  ({ id, name, category: null, storage: null, status, remaining, memo: "", seafood: null, bestBefore: null, purchasedAt: null });
+  ({ id, name, category: null, storage: null, status, remaining, memo: "", seafood: null, bestBefore: null, purchasedAt: null, checkedAt: null });
 const meal = (recipe: string, consumed?: any[]) =>
   ({ id: "m", title: "t", date: null, slot: null, main: "", sides: "", memo: "", recipe, genre: null, minutes: null, done: false, prepAhead: false, ingredientIds: [], consumed });
 

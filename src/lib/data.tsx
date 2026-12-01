@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { addDoc, collection, deleteDoc, doc, onSnapshot, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { planConsume, planRestore, type StockWrite } from "./consume";
 import { DEMO } from "./config";
+import { todayJST } from "./date";
 import { getDb, getFirebaseAuth } from "./firebase";
 import { parseMarkdown } from "./markdown";
 import { planCovers } from "./plans";
@@ -50,7 +51,8 @@ export interface ReceiptEntry {
   inventoryId: string;
   /** 重さ（g）。入れない品は null で、在庫の残量は変えない */
   grams: number | null;
-  bestBefore: string | null;
+  /** 期限。undefined は「触っていない」ので在庫の期限を残し、null は「期限なし」で消す */
+  bestBefore?: string | null;
 }
 
 export type PlanFields = Pick<Plan, "date" | "slots" | "endDate" | "endSlots" | "kind" | "memo">;
@@ -140,10 +142,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
    */
   const write = useCallback((name: Name, id: string, field: string, value: unknown) => {
     if (DEMO) {
-      setRaw((s) => ({ ...s, [name]: s[name].map((d) => (d.id === id ? { ...d, [field]: value } : d)) }));
+      setRaw((s) => ({ ...s, [name]: s[name].map((d) => (d.id === id ? { ...d, [field]: value, ...(name === "inventory" && { checkedAt: todayJST() }) } : d)) }));
       return;
     }
-    updateDoc(doc(getDb(), name, id), { [field]: value }).catch((e: { code?: string }) =>
+    // 在庫は何か変えたら「確かめた日」も更新する（在庫の新しさゲージ用）
+    updateDoc(doc(getDb(), name, id), { [field]: value, ...(name === "inventory" && { checkedAt: todayJST() }) }).catch((e: { code?: string }) =>
       setWriteError(
         e.code === "permission-denied"
           ? "変更を保存する権限がありません。メンバー登録と Firestore のルールを確認してください。"
@@ -182,7 +185,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         meals: s.meals.map((d) => (d.id === id ? { ...d, done, consumed } : d)),
         inventory: s.inventory.map((d) => {
           const w = writes.find((x) => x.id === d.id);
-          return w ? { ...d, remaining: w.remaining, ...(w.status && { status: w.status }) } : d;
+          return w ? { ...d, remaining: w.remaining, checkedAt: todayJST(), ...(w.status && { status: w.status }) } : d;
         }),
       }));
       return;
@@ -190,7 +193,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const db = getDb();
     const batch = writeBatch(db);
     batch.update(doc(db, "meals", id), { done, consumed });
-    for (const w of writes) batch.update(doc(db, "inventory", w.id), { remaining: w.remaining, ...(w.status && { status: w.status }) });
+    for (const w of writes) batch.update(doc(db, "inventory", w.id), { remaining: w.remaining, checkedAt: todayJST(), ...(w.status && { status: w.status }) });
     batch.commit().catch(onWriteError("「作った」と在庫"));
   }, [raw.meals, raw.inventory, onWriteError]);
 
@@ -199,13 +202,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setRaw((s) => ({
         ...s,
         inventory: id
-          ? s.inventory.map((d) => (d.id === id ? { ...d, ...fields } : d))
-          : [...s.inventory, { ...fields, seafood: null, id: `demo-${Date.now()}` }],
+          ? s.inventory.map((d) => (d.id === id ? { ...d, ...fields, checkedAt: todayJST() } : d))
+          : [...s.inventory, { ...fields, seafood: null, checkedAt: todayJST(), id: `demo-${Date.now()}` }],
       }));
       return;
     }
     const db = getDb();
-    (id ? updateDoc(doc(db, "inventory", id), fields) : addDoc(collection(db, "inventory"), { ...fields, seafood: null })).catch(onWriteError("在庫"));
+    const stamped = { ...fields, checkedAt: todayJST() };
+    (id ? updateDoc(doc(db, "inventory", id), stamped) : addDoc(collection(db, "inventory"), { ...stamped, seafood: null })).catch(onWriteError("在庫"));
   }, [onWriteError]);
 
   const removeInventory = useCallback<DataApi["removeInventory"]>((id) => {
@@ -300,7 +304,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         ...s,
         inventory: s.inventory.map((d) => {
           const e = entries.find((x) => x.inventoryId === d.id);
-          return e ? { ...d, ...(e.grams != null && { remaining: `${e.grams}g` }), bestBefore: e.bestBefore, status: "十分" } : d;
+          return e ? { ...d, ...(e.grams != null && { remaining: `${e.grams}g` }), ...(e.bestBefore !== undefined && { bestBefore: e.bestBefore }), checkedAt: todayJST(), status: "十分" } : d;
         }),
         receipts: s.receipts.map((r) => (r.id === receipt.id ? { ...r, registeredAt } : r)),
       }));
@@ -313,8 +317,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       entries.map((e) =>
         updateDoc(doc(db, "inventory", e.inventoryId), {
           ...(e.grams != null && { remaining: `${e.grams}g` }),
-          bestBefore: e.bestBefore,
+          ...(e.bestBefore !== undefined && { bestBefore: e.bestBefore }),
           purchasedAt: receipt.date,
+          checkedAt: todayJST(),
           status: "十分",
         }),
       ),
