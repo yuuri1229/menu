@@ -150,20 +150,20 @@ service cloud.firestore {
     match /inventory/{id} {
       function validInventory() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['name', 'category', 'storage', 'status', 'remaining', 'memo', 'seafood', 'bestBefore', 'purchasedAt'])
+        return d.keys().hasOnly(['name', 'category', 'storage', 'status', 'remaining', 'memo', 'seafood', 'bestBefore', 'purchasedAt', 'checkedAt'])
           && d.name is string && d.name.size() > 0 && d.name.size() <= 60
           && d.remaining is string && d.remaining.size() <= 60
           && d.memo is string && d.memo.size() <= 300
           && optStr(d, 'category') && optStr(d, 'storage')
           && (!('status' in d) || d.status == null || d.status in ['十分', '残りわずか', '切れた', '要確認'])
           && (!('seafood' in d) || d.seafood == null || d.seafood in ['問題なし', '要確認', 'NG'])
-          && optDate(d, 'bestBefore') && optDate(d, 'purchasedAt');
+          && optDate(d, 'bestBefore') && optDate(d, 'purchasedAt') && optDate(d, 'checkedAt');
       }
       allow read: if isMember();
       allow create: if isMember() && validInventory();
       allow update: if isMember() && validInventory()
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['name', 'category', 'storage', 'status', 'remaining', 'memo', 'bestBefore', 'purchasedAt']);
+          .hasOnly(['name', 'category', 'storage', 'status', 'remaining', 'memo', 'bestBefore', 'purchasedAt', 'checkedAt']);
       allow delete: if isMember();
     }
   }

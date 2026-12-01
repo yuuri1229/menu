@@ -73,6 +73,7 @@ export const SCHEMA = {
     seafood: SEAFOOD,
     bestBefore: "date?",
     purchasedAt: "date?",
+    checkedAt: "date?",
   },
   notes: {
     title: "string",
@@ -137,7 +138,7 @@ export const MEMBER_WRITABLE = {
   // 買い物リストは「買った」に加えて、項目の追加と（献立・明細が指していなければ）削除
   ingredients: ["bought"],
   // 在庫は新規登録・削除と、魚介の確認（seafood）以外の項目の編集
-  inventory: ["name", "category", "storage", "status", "remaining", "memo", "bestBefore", "purchasedAt"],
+  inventory: ["name", "category", "storage", "status", "remaining", "memo", "bestBefore", "purchasedAt", "checkedAt"],
   // 感想は文書ごと書く（reflectedAt は空に戻すことだけできる）
   feedback: ["mealId", "mealTitle", "date", "slot", "verdict", "tags", "text", "uid", "updatedAt", "reflectedAt"],
   // 予定は文書ごと書く（handledAt は空に戻すことだけできる）。反映前の予定は消せる

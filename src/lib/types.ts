@@ -82,6 +82,8 @@ export interface InventoryItem {
   seafood: "問題なし" | "要確認" | "NG" | null;
   bestBefore: string | null;
   purchasedAt: string | null;
+  /** 最後に状態・数量・期限を確かめた（自動で更新した）日。ゲージの「新しさ」に使う */
+  checkedAt: string | null;
 }
 
 /** 献立の感想。選択肢は scripts/schema.mjs・firestore.rules と同じにする */

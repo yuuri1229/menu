@@ -6,11 +6,14 @@ import clsx from "clsx";
 import { Check, ChevronRight, Fish, House, Minus, Plus, Refrigerator, Search, Snowflake, Trash, X, type AppIcon } from "@/components/icons";
 import { Chips, Field, PrimaryButton, inputClass } from "@/components/Form";
 import { PageHeader } from "@/components/PageHeader";
+import { CheckSheet, FreshnessGauge } from "@/components/FreshnessGauge";
 import { Empty, LoadingCards, Pill, Sheet, type Tone } from "@/components/ui";
 import { useData } from "@/lib/data";
 import { categoryOptions } from "@/lib/categories";
 import { useNow } from "@/lib/now";
-import { diffDays, mdw } from "@/lib/date";
+import { diffDays, mdw, weekday } from "@/lib/date";
+import { freshnessOf } from "@/lib/freshness";
+import { sameFood } from "@/lib/impact";
 import { groupBy } from "@/lib/format";
 import type { InventoryItem, StockStatus } from "@/lib/types";
 
@@ -36,7 +39,8 @@ export default function PantryPage() {
 
 function Pantry() {
   const params = useSearchParams();
-  const { inventory, status } = useData();
+  const { inventory, status, setStock } = useData();
+  const [checking, setChecking] = useState(false);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -114,6 +118,7 @@ function Pantry() {
         </Empty>
       ) : (
         <div className="space-y-5">
+          {filter === "all" && !q && <FreshnessGauge items={inventory} today={today} planDay={weekday(today) === 0} onCheck={() => setChecking(true)} />}
           {filter === "all" && !q && <StorageOverview items={inventory} daysOf={daysOf} />}
           {groups.map(([storage, items]) => (
             <section key={storage} aria-label={storage}>
@@ -124,7 +129,7 @@ function Pantry() {
               <ul className="card divide-y divide-line overflow-hidden">
                 {items.map((i) => (
                   <li key={i.id}>
-                    <StockRow item={i} days={daysOf(i)} onOpen={() => setEditing(i.id)} />
+                    <StockRow item={i} days={daysOf(i)} stale={freshnessOf(i, today) === "stale"} onOpen={() => setEditing(i.id)} />
                   </li>
                 ))}
               </ul>
@@ -142,9 +147,16 @@ function Pantry() {
       </button>
       {/* 右下の登録ボタンで最後の行が隠れないように */}
       <div className="h-20" aria-hidden />
+      {checking && (
+        <CheckSheet open stale={inventory.filter((i) => freshnessOf(i, today) === "stale")} onAnswer={setStock} onClose={() => setChecking(false)} />
+      )}
       <StockSheet
         item={inventory.find((i) => i.id === editing) ?? null}
         creating={creating}
+        onPick={(id) => {
+          setCreating(false);
+          setEditing(id);
+        }}
         onClose={() => {
           setEditing(null);
           setCreating(false);
@@ -253,7 +265,7 @@ function LevelMeter({ status }: { status: StockStatus }) {
   );
 }
 
-function StockRow({ item: i, days, onOpen }: { item: InventoryItem; days: number | null; onOpen: () => void }) {
+function StockRow({ item: i, days, stale, onOpen }: { item: InventoryItem; days: number | null; stale: boolean; onOpen: () => void }) {
   const Icon = STORAGE_ICON[i.storage ?? ""] ?? Refrigerator;
   const gone = i.status === "切れた";
   const parts: { text: string; tone: string }[] = [];
@@ -264,6 +276,7 @@ function StockRow({ item: i, days, onOpen }: { item: InventoryItem; days: number
     const text = days < 0 ? "期限が過ぎています" : days === 0 ? "今日まで" : days <= 3 ? `あと${days}日（${mdw(i.bestBefore!)}）` : `期限 ${mdw(i.bestBefore!)}`;
     parts.push({ text, tone: days <= 1 ? "font-medium text-danger" : days <= 3 ? "font-medium text-warn" : "text-ink-3" });
   }
+  if (stale && !gone) parts.push({ text: "しばらく確認していません", tone: "text-ink-3" });
   if (!parts.length) parts.push({ text: i.status ?? "状態未設定", tone: "text-ink-3" });
   if (i.category) parts.push({ text: i.category, tone: "text-ink-3" });
   return (
@@ -338,12 +351,12 @@ function parseRemaining(text: string): { num: string; unit: Unit | null; free: s
  * 在庫の登録・編集シート。状態はすぐ保存、それ以外は「保存」で Firestore に書く。
  * Claude の献立づくりも同じ在庫を読む（魚介の確認だけは Claude が付ける）。
  */
-function StockSheet({ item, creating, onClose }: { item: InventoryItem | null; creating: boolean; onClose: () => void }) {
+function StockSheet({ item, creating, onClose, onPick }: { item: InventoryItem | null; creating: boolean; onClose: () => void; onPick: (id: string) => void }) {
   if (!item && !creating) return null;
-  return <StockForm key={item?.id ?? "new"} item={item} onClose={onClose} />;
+  return <StockForm key={item?.id ?? "new"} item={item} onClose={onClose} onPick={onPick} />;
 }
 
-function StockForm({ item, onClose }: { item: InventoryItem | null; onClose: () => void }) {
+function StockForm({ item, onClose, onPick }: { item: InventoryItem | null; onClose: () => void; onPick: (id: string) => void }) {
   const { saveInventory, removeInventory, inventory } = useData();
   const { today } = useNow();
   const parsed = parseRemaining(item?.remaining ?? "");
@@ -409,6 +422,23 @@ function StockForm({ item, onClose }: { item: InventoryItem | null; onClose: () 
         <Field label="品名">
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="例：豚こま切れ" className={inputClass} />
         </Field>
+        {/* 同じ物が在庫にあれば、新しい行を増やさずにそこへ足す */}
+        {!item &&
+          name.trim().length >= 2 &&
+          inventory
+            .filter((i) => sameFood(i.name, name))
+            .slice(0, 3)
+            .map((i) => (
+              <button
+                key={i.id}
+                type="button"
+                onClick={() => onPick(i.id)}
+                className="tap block w-full rounded-2xl border-2 border-accent bg-accent-soft px-4 py-3 text-left"
+              >
+                <span className="block text-[15px] font-bold">「{i.name}」に足す{i.remaining ? `（いま${i.remaining}）` : ""}</span>
+                <span className="mt-0.5 block text-[12.5px] text-ink-2">在庫にあります。選ぶと新しい行を作らず、この行を直します</span>
+              </button>
+            ))}
 
         <fieldset>
           <legend className="mb-2 text-[13px] font-bold text-ink-2">いまの状態</legend>

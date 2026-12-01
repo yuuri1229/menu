@@ -224,6 +224,7 @@ export function sampleSnapshot(): Snapshot {
     seafood,
     bestBefore: name === "豆腐" ? addDays(today, 2) : null,
     purchasedAt: null,
+    checkedAt: addDays(today, i % 4 === 3 ? -14 : -(i % 5)),
   }));
 
   const weekNote = [

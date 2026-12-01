@@ -69,7 +69,7 @@ function ReceiptForm({ receipt }: { receipt: Receipt }) {
   const { registerReceipt, inventory } = useData();
   // 重さは数値の品だけ、期限は全品。初期値は Claude が入れた目安
   const [rows, setRows] = useState(() =>
-    receipt.items.map((it) => ({ grams: it.grams != null ? String(it.grams) : "", bestBefore: it.bestBefore ?? "" })),
+    receipt.items.map((it) => ({ grams: it.grams != null ? String(it.grams) : "", bestBefore: it.bestBefore ?? "", none: !it.bestBefore })),
   );
   const set = (i: number, patch: Partial<(typeof rows)[number]>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const registered = !!receipt.registeredAt;
@@ -81,7 +81,7 @@ function ReceiptForm({ receipt }: { receipt: Receipt }) {
       receipt.items.flatMap((it, i) => {
         if (!it.inventoryId || !inventory.some((d) => d.id === it.inventoryId)) return [];
         const g = Number(rows[i].grams);
-        return [{ inventoryId: it.inventoryId, grams: it.grams != null && g > 0 ? g : null, bestBefore: rows[i].bestBefore || null }];
+        return [{ inventoryId: it.inventoryId, grams: it.grams != null && g > 0 ? g : null, bestBefore: rows[i].none ? null : rows[i].bestBefore || undefined }];
       }),
     );
 
@@ -107,7 +107,7 @@ function ReceiptForm({ receipt }: { receipt: Receipt }) {
       ) : (
         <>
           <p className="mb-3 text-[13px] leading-relaxed text-ink-3">
-            在庫の残量と、期限の通知に使います。品名から入れた目安なので、包装の表示に合わせて直してください。
+            在庫の残量と、期限の通知に使います。品名から入れた目安なので、包装の表示に合わせて直してください。期限が書いていない品は「期限なし」を選ぶと、期限を登録しません。
           </p>
           <ul className="card divide-y divide-line">
             {receipt.items.map((it, i) => (
@@ -134,7 +134,22 @@ function ReceiptForm({ receipt }: { receipt: Receipt }) {
                       <div />
                     )}
                     <Field label="期限">
-                      <input type="date" value={rows[i].bestBefore} onChange={(e) => set(i, { bestBefore: e.target.value })} className={inputClass} />
+                      <input
+                        type="date"
+                        value={rows[i].none ? "" : rows[i].bestBefore}
+                        disabled={rows[i].none}
+                        onChange={(e) => set(i, { bestBefore: e.target.value })}
+                        className={`${inputClass} disabled:opacity-40`}
+                      />
+                      <button
+                        type="button"
+                        aria-pressed={rows[i].none}
+                        onClick={() => set(i, { none: !rows[i].none })}
+                        className={`tap mt-2 flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium ${rows[i].none ? "bg-ink text-bg" : "bg-surface-3 text-ink-2"}`}
+                      >
+                        {rows[i].none && <Check className="size-4" />}
+                        期限なし
+                      </button>
                     </Field>
                   </div>
                 ) : (

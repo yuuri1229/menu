@@ -41,8 +41,8 @@ test("切れた在庫を使う献立を拾う（買う予定がある物は除�
   ];
   const ingredients = [ing("natto", "納豆", "卵・大豆製品", null, false, ["b"], "在庫から"), ing("natto2", "納豆", "卵・大豆製品", "2026-10-28", false, ["c"])];
   const inventory = [
-    { id: "s1", name: "ごま油", category: "油", storage: null, status: "切れた" as const, remaining: "", memo: "", seafood: null, bestBefore: null, purchasedAt: null },
-    { id: "s2", name: "納豆", category: null, storage: null, status: "切れた" as const, remaining: "", memo: "", seafood: null, bestBefore: null, purchasedAt: null },
+    { id: "s1", name: "ごま油", category: "油", storage: null, status: "切れた" as const, remaining: "", memo: "", seafood: null, bestBefore: null, purchasedAt: null, checkedAt: null },
+    { id: "s2", name: "納豆", category: null, storage: null, status: "切れた" as const, remaining: "", memo: "", seafood: null, bestBefore: null, purchasedAt: null, checkedAt: null },
   ];
   const r = computeImpact({ meals, ingredients, inventory, plans: [] }, "2026-10-26");
   assert.deepEqual(r.missing.map((x) => [x.meal.id, x.names]), [["a", ["ごま油"]], ["b", ["納豆"]]]);
