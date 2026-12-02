@@ -42,9 +42,9 @@ export function FreshnessGauge({
         在庫の新しさ<span className="font-normal text-ink-3">最近確かめた割合</span>
       </h2>
       <svg viewBox="0 0 200 104" className="mx-auto mt-1 block w-full max-w-[260px]" role="img" aria-label={`在庫の新しさ ${s.percent}パーセント`}>
-        <path d="M20 100 A80 80 0 0 1 180 100" fill="none" strokeWidth={16} strokeLinecap="butt" style={{ stroke: "var(--surface-3)" }} />
+        <path d="M20 100 A80 80 0 0 1 180 100" fill="none" strokeWidth={16} strokeLinecap="round" style={{ stroke: "var(--surface-3)" }} />
         {s.percent > 0 && (
-          <path d="M20 100 A80 80 0 0 1 180 100" fill="none" strokeWidth={16} strokeLinecap="butt" strokeDasharray={`${(C * s.percent) / 100} ${C}`} style={{ stroke: color }} />
+          <path d="M20 100 A80 80 0 0 1 180 100" fill="none" strokeWidth={16} strokeLinecap="round" strokeDasharray={`${(C * s.percent) / 100} ${C}`} style={{ stroke: color }} />
         )}
         <text x="100" y="92" textAnchor="middle" fontSize="40" fontWeight="700" style={{ fill: "var(--ink)" }}>
           {s.percent}
