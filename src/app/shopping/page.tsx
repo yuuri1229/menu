@@ -158,25 +158,23 @@ function Shopping() {
       </PageHeader>
       <ReceiptBanner />
 
-      <section className="card p-4" aria-label="この回のまとめ">
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <p className="text-[12px] text-ink-3">カゴに入った</p>
-            <p className="num font-display text-2xl font-bold">
-              {done}
-              <span className="text-base text-ink-3"> / {trip.items.length}品</span>
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="text-[12px] text-ink-3">{done < trip.items.length ? "残りの目安" : actual ? "実績" : "目安"}</p>
-            <p className="num font-display text-2xl font-bold">
-              {yen(done < trip.items.length ? leftEstimate : actual || estimate)}
-            </p>
-          </div>
-        </div>
+      <section className="card p-5" aria-label="この回のまとめ">
+        {done === trip.items.length ? (
+          <p className="flex items-center gap-2 font-display text-[28px] leading-tight font-bold text-ok">
+            <Check className="size-8" strokeWidth={3} />
+            ぜんぶ買えた
+          </p>
+        ) : (
+          <p className="num font-display text-[32px] leading-tight font-bold">
+            あと {trip.items.length - done} つ
+            <span className="ml-2 text-base font-medium text-ink-3">
+              {done} / {trip.items.length}品
+            </span>
+          </p>
+        )}
         <Progress value={done} max={trip.items.length} tone={done === trip.items.length ? "ok" : "accent"} className="mt-3" />
-        <div className="num mt-2 flex flex-wrap gap-x-4 text-[12px] text-ink-3">
-          <span>目安合計 {yen(estimate)}</span>
+        <div className="num mt-3 flex flex-wrap gap-x-4 text-[14px] text-ink-2">
+          <span>{done < trip.items.length ? `残りの目安 ${yen(leftEstimate)}` : `目安 ${yen(estimate)}`}</span>
           {actual > 0 && (
             <span className={actual > estimate ? "text-danger" : "text-ok"}>
               実績 {yen(actual)}（{actual > estimate ? "+" : ""}
@@ -238,20 +236,20 @@ function Shopping() {
                         role="checkbox"
                         aria-checked={checked}
                         onClick={() => toggle(i)}
-                        className="tap flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 text-left active:bg-surface-2"
+                        className="tap flex min-h-16 min-w-0 flex-1 items-center gap-3 px-4 py-3.5 text-left active:bg-surface-2"
                       >
                         <span
                           className={clsx(
-                            "grid size-7 shrink-0 place-items-center rounded-full border-2 transition-all duration-200",
+                            "grid size-9 shrink-0 place-items-center rounded-full border-[3px] transition-all duration-200",
                             checked ? "scale-95 border-ok bg-ok text-white" : "border-line",
                           )}
                         >
-                          <Check className={clsx("size-4 transition-transform", checked ? "scale-100" : "scale-0")} strokeWidth={3} />
+                          <Check className={clsx("size-5 transition-transform", checked ? "scale-100" : "scale-0")} strokeWidth={3} />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className={clsx("block text-[16px] font-medium transition-colors", checked && "text-ink-3 line-through decoration-ink-3/60")}>
+                          <span className={clsx("block text-[20px] leading-snug font-semibold transition-colors", checked && "text-ink-3 line-through decoration-ink-3/60")}>
                             {i.name}
-                            {i.amount && <span className="ml-2 text-[13px] font-normal text-ink-3">{i.amount}</span>}
+                            {i.amount && <span className="ml-2 text-[15px] font-normal text-ink-2">{i.amount}</span>}
                           </span>
                           {dontBuy.has(i.id) && !checked && (
                             <Pill tone="night" className="mt-1">
@@ -259,7 +257,7 @@ function Shopping() {
                             </Pill>
                           )}
                           {(i.category || usedOn(i) || i.memo) && (
-                            <span className="block text-[12px] leading-snug text-ink-3">
+                            <span className="block text-[13px] leading-snug text-ink-3">
                               {[i.category, usedOn(i) && `${usedOn(i)}に使う`, i.memo].filter(Boolean).join("・")}
                             </span>
                           )}
@@ -290,6 +288,12 @@ function Shopping() {
           );
         })}
       </div>
+
+      {done === trip.items.length && (
+        <Link href="/" className="tap mt-5 flex min-h-16 items-center justify-center rounded-2xl bg-accent text-[20px] font-bold text-accent-ink shadow-float">
+          買い物おわり
+        </Link>
+      )}
 
       <button
         type="button"

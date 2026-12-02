@@ -3,19 +3,21 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { ChevronRight, Lightbulb, Refrigerator, ShoppingBasket, Wallet } from "@/components/icons";
+import { Check, ChevronRight, Lightbulb } from "@/components/icons";
 import { MealHero, MealRow, MealSheet } from "@/components/Meal";
-import { ImpactCard } from "@/components/Impact";
+import { ImpactCard, useImpact } from "@/components/Impact";
+import { hasImpact } from "@/lib/impact";
 import { ReceiptBanner } from "@/components/ReceiptBanner";
 import { InstallHint } from "@/components/InstallHint";
 import { PageHeader } from "@/components/PageHeader";
-import { LoadingCards, Ring, SectionTitle } from "@/components/ui";
+import { LoadingCards, Ring } from "@/components/ui";
 import { useData } from "@/lib/data";
 import { useNow } from "@/lib/now";
 import { addDays, mdJa, mdw, relativeDay, wd, weekStart } from "@/lib/date";
 import { sum, yen } from "@/lib/format";
 import { currentSlot, mealsOn, prepTips, SLOT_META } from "@/lib/meals";
 import { budgetTone, paceBudget, spendByWeek, WEEKLY_BUDGET } from "@/lib/spending";
+import { splitTitle } from "@/lib/meals";
 import { SLOTS, type Meal, type Slot } from "@/lib/types";
 
 /** 今日の3食の進み具合：作った＝緑、外食・不在＝青、次の食事＝朱の枠 */
@@ -47,6 +49,22 @@ function DayProgress({ meals, heroSlot, planAt }: { meals: Meal[]; heroSlot: Slo
   );
 }
 
+/** 見出し1行だけ見せて、開くと中身が出る折りたたみ */
+function Fold({ title, hint, tone, children }: { title: string; hint?: string; tone?: "warn" | "ok"; children: React.ReactNode }) {
+  return (
+    <details className="group">
+      <summary className="tap card flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 text-[16px] font-medium [&::-webkit-details-marker]:hidden">
+        <span>{title}</span>
+        <span className={clsx("num flex items-center gap-1 text-[15px] font-bold", tone === "warn" ? "text-warn" : tone === "ok" ? "text-ok" : "text-ink-2")}>
+          {hint}
+          <ChevronRight className="size-5 transition-transform group-open:rotate-90" />
+        </span>
+      </summary>
+      <div className="mt-2">{children}</div>
+    </details>
+  );
+}
+
 function greeting(hour: number) {
   if (hour < 5) return "おつかれさまです";
   if (hour < 11) return "おはようございます";
@@ -55,7 +73,7 @@ function greeting(hour: number) {
 }
 
 export default function TodayPage() {
-  const { meals, ingredients, inventory, purchases, status, planAt } = useData();
+  const { meals, ingredients, inventory, purchases, status, planAt, setMealDone } = useData();
   const [open, setOpen] = useState<Meal | null>(null);
 
   const { today, hour } = useNow();
@@ -93,6 +111,10 @@ export default function TodayPage() {
   const alerts = inventory.filter((i) => i.status === "切れた" || i.status === "残りわずか" || i.status === "要確認");
   const spent = spendByWeek(purchases).get(weekStart(today))?.food ?? 0;
   const tone = budgetTone(spent);
+  const impact = useImpact();
+  const impactCount = impact.dontBuy.length + impact.useUp.length + impact.missing.length;
+  const dayDone = todayMeals.length > 0 && todayMeals.every((m) => m.done || planAt(today, m.slot));
+  const heroPending = heroMeal && !heroMeal.done && !planAt(late ? tomorrow : today, heroSlot);
 
   return (
     <>
@@ -112,7 +134,22 @@ export default function TodayPage() {
             <MealHero meal={heroMeal} slot={heroSlot} date={late ? tomorrow : today} onOpen={setOpen} label={heroLabel} />
           </div>
 
-          <ImpactCard className="rise" />
+          {heroPending && heroMeal && (
+            <button
+              type="button"
+              onClick={() => setMealDone(heroMeal.id, true)}
+              className="tap rise flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-[22px] font-bold text-accent-ink shadow-float"
+            >
+              <Check className="size-7" strokeWidth={3} />
+              作った
+            </button>
+          )}
+          {dayDone && !late && (
+            <p className="rise card flex items-center gap-2 p-4 text-[18px] font-bold text-ok">
+              <Check className="size-6" strokeWidth={3} />
+              今日はおしまい。おつかれさま
+            </p>
+          )}
 
           {tips.length > 0 && (
             <section className="rise card p-4" style={{ animationDelay: "60ms" }} aria-label="段取り">
@@ -121,7 +158,7 @@ export default function TodayPage() {
                 段取りメモ
               </h2>
               <ul className="space-y-2">
-                {tips.slice(0, 4).map(({ meal, text }, i) => (
+                {tips.slice(0, 2).map(({ meal, text }, i) => (
                   <li key={i} className="flex gap-2.5 text-[14px] leading-relaxed">
                     <span
                       className={clsx(
@@ -143,99 +180,65 @@ export default function TodayPage() {
 
       {status !== "loading" && (
         <>
-          <SectionTitle action={<Link href="/week" className="text-[13px] text-accent-text">1週間を見る</Link>}>今日の献立</SectionTitle>
-          <div className="card divide-y divide-line overflow-hidden">
-            {SLOTS.map((s) => (
-              <MealRow key={s} slot={s} date={today} meal={bySlot(todayMeals, s)} onOpen={setOpen} />
-            ))}
-          </div>
-
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {nextTrip ? (
-              <Link href={`/shopping?trip=${encodeURIComponent(nextTrip.label)}`} className="tap card flex flex-col p-4">
-                <span className="flex items-center gap-1.5 text-[13px] font-bold text-ink-2">
-                  <ShoppingBasket className="size-4 text-accent-text" />
-                  次の買い物
-                  <ChevronRight className="ml-auto size-4 text-ink-3" />
-                </span>
-                <span className="mt-2 font-display text-xl font-bold">
-                  {relativeDay(nextTrip.date, today) ?? mdw(nextTrip.date)}
-                  {relativeDay(nextTrip.date, today) && <span className="num ml-1.5 text-sm font-medium text-ink-3">{mdw(nextTrip.date)}</span>}
-                </span>
-                <span className="num mt-1 text-[13px] text-ink-2">
-                  {nextTrip.left}品・目安 {yen(nextTrip.estimate)}
-                </span>
-              </Link>
-            ) : (
-              <div className="card p-4 text-[13px] text-ink-3">
-                <span className="flex items-center gap-1.5 font-bold text-ink-2">
-                  <ShoppingBasket className="size-4" />
-                  次の買い物
-                </span>
-                <p className="mt-2">予定はまだありません</p>
+          <div className="mt-3 space-y-2">
+            <Fold title="今日の献立" hint={`${todayMeals.filter((m) => m.done).length} / ${todayMeals.length} 済`}>
+              <div className="card divide-y divide-line overflow-hidden">
+                {SLOTS.map((s) => (
+                  <MealRow key={s} slot={s} date={today} meal={bySlot(todayMeals, s)} onOpen={setOpen} />
+                ))}
               </div>
+              <Link href="/week" className="tap mt-2 block px-1 text-[14px] text-accent-text">
+                1週間を見る
+              </Link>
+            </Fold>
+
+            {hasImpact(impact) && (
+              <Fold title="気にしておく物" hint={`${impactCount}件`} tone="warn">
+                <ImpactCard />
+              </Fold>
             )}
 
-            <Link href="/spending" className="tap card flex flex-col p-4">
-              <span className="flex items-center gap-1.5 text-[13px] font-bold text-ink-2">
-                <Wallet className="size-4 text-accent-text" />
-                今週の食費
-                <ChevronRight className="ml-auto size-4 text-ink-3" />
-              </span>
-              <span className="mt-2 flex items-center gap-3">
-                <Ring value={spent} max={WEEKLY_BUDGET} tone={tone} size={48}>
-                  {Math.round((spent / WEEKLY_BUDGET) * 100)}
-                </Ring>
-                <span className="min-w-0">
-                  <span className="num block font-display text-xl leading-tight font-bold">
-                    {yen(spent)}
-                    <span className="ml-1.5 text-sm font-medium text-ink-3">/ {yen(WEEKLY_BUDGET)}</span>
-                  </span>
-                  <span className={clsx("num block text-[12px]", tone === "danger" ? "text-danger" : "text-ink-3")}>
-                    {spent > WEEKLY_BUDGET
-                      ? `${yen(spent - WEEKLY_BUDGET)} 超過`
-                      : `残り ${yen(WEEKLY_BUDGET - spent)}・${spent <= paceBudget(today) ? "今日までの目安内" : "今日までの目安より多め"}`}
-                  </span>
-                </span>
-              </span>
-            </Link>
-
             {alerts.length > 0 && (
-              <Link href="/pantry?filter=action" className="tap card flex flex-col p-4 sm:col-span-2">
-                <span className="flex items-center gap-1.5 text-[13px] font-bold text-ink-2">
-                  <Refrigerator className="size-4 text-accent-text" />
-                  在庫の確認
-                  <ChevronRight className="ml-auto size-4 text-ink-3" />
-                </span>
-                <span className="mt-2 flex flex-wrap gap-1.5">
-                  {alerts.slice(0, 6).map((i) => (
-                    <span
-                      key={i.id}
-                      className={clsx(
-                        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium",
-                        i.status === "切れた" ? "bg-danger-soft text-danger" : i.status === "残りわずか" ? "bg-warn-soft text-warn" : "bg-surface-3 text-ink-2",
-                      )}
-                    >
-                      <i
-                        className={clsx(
-                          "block size-2.5 rounded-full",
-                          i.status === "切れた" ? "bg-danger" : i.status === "残りわずか" ? "bg-warn" : "border-[1.5px] border-dashed border-ink-3",
-                        )}
-                      />
+              <Fold title="在庫の確認" hint={`${alerts.length}件`} tone="warn">
+                <Link href="/pantry" className="tap card flex flex-wrap gap-1.5 p-4">
+                  {alerts.slice(0, 8).map((i) => (
+                    <span key={i.id} className="rounded-full bg-surface-3 px-3 py-1.5 text-[14px] font-medium">
                       {i.name}
                     </span>
                   ))}
-                  {alerts.length > 6 && <span className="px-1 py-1 text-[12px] text-ink-3">ほか{alerts.length - 6}件</span>}
+                </Link>
+              </Fold>
+            )}
+
+            {nextTrip && (
+              <Fold title={`次の買い物 ${mdw(nextTrip.date)}`} hint={`${nextTrip.left}品`}>
+                <Link href={`/shopping?trip=${encodeURIComponent(nextTrip.label)}`} className="tap card block p-4 text-[16px]">
+                  <span className="num">{relativeDay(nextTrip.date, today) ?? mdw(nextTrip.date)}・目安 {yen(nextTrip.estimate)}</span>
+                  <span className="ml-2 text-accent-text">買い物リストを開く</span>
+                </Link>
+              </Fold>
+            )}
+
+            <Fold title="今週の食費" hint={spent > WEEKLY_BUDGET ? `${yen(spent - WEEKLY_BUDGET)} 超過` : `残り ${yen(WEEKLY_BUDGET - spent)}`} tone={tone === "danger" ? "warn" : "ok"}>
+              <Link href="/spending" className="tap card flex items-center gap-3 p-4">
+                <Ring value={spent} max={WEEKLY_BUDGET} tone={tone} size={48}>
+                  {Math.round((spent / WEEKLY_BUDGET) * 100)}
+                </Ring>
+                <span className="num text-[16px] font-bold">
+                  {yen(spent)}
+                  <span className="ml-1.5 text-sm font-medium text-ink-3">/ {yen(WEEKLY_BUDGET)}</span>
+                  <span className="block text-[13px] font-normal text-ink-3">{spent <= paceBudget(today) ? "今日までの目安内" : "今日までの目安より多め"}</span>
                 </span>
               </Link>
-            )}
-          </div>
+            </Fold>
 
-          <SectionTitle>明日の献立</SectionTitle>
-          <div className="card divide-y divide-line overflow-hidden">
-            {SLOTS.map((s) => (
-              <MealRow key={s} slot={s} date={tomorrow} meal={bySlot(tomorrowMeals, s)} onOpen={setOpen} compact />
-            ))}
+            <Fold title="明日の献立" hint={tomorrowMeals[0] ? splitTitle(tomorrowMeals[0].title).head : ""}>
+              <div className="card divide-y divide-line overflow-hidden">
+                {SLOTS.map((s) => (
+                  <MealRow key={s} slot={s} date={tomorrow} meal={bySlot(tomorrowMeals, s)} onOpen={setOpen} compact />
+                ))}
+              </div>
+            </Fold>
           </div>
         </>
       )}

@@ -25,6 +25,12 @@ const STATUS_HELP: [StockStatus, string][] = [
   ["切れた", "すぐ買う"],
   ["要確認", "家で確かめてから決める"],
 ];
+/** 状態を1タップで変える3択 */
+const QUICK: [StockStatus, string, string][] = [
+  ["切れた", "切れた", "bg-danger text-bg"],
+  ["残りわずか", "少ない", "bg-warn text-white"],
+  ["十分", "十分", "bg-ok text-white"],
+];
 const NEEDS_ACTION = (i: InventoryItem) => i.status === "切れた" || i.status === "残りわずか" || i.status === "要確認";
 
 type Filter = "all" | "action" | "seafood";
@@ -61,10 +67,33 @@ function Pantry() {
       .sort((a, b) => (STATUS_RANK[a.status ?? ""] ?? 4) - (STATUS_RANK[b.status ?? ""] ?? 4) || a.name.localeCompare(b.name, "ja"));
   }, [inventory, q, filter]);
 
-  const groups = [...groupBy(list, (i) => i.storage ?? "場所未設定").entries()].sort(
-    (a, b) => storageRank(a[0]) - storageRank(b[0]),
-  );
   const daysOf = (i: InventoryItem) => (i.bestBefore ? diffDays(i.bestBefore, today) : null);
+  // 初期表示は「いま気にする物」だけを先に見せ、ほかは畳む
+  const focus = filter === "all" && !q;
+  const isAttention = (i: InventoryItem) => {
+    const l = lookOf(i, daysOf(i));
+    return l === "danger" || l === "warn";
+  };
+  const attention = list.filter(isAttention);
+  const rest = list.filter((i) => !isAttention(i));
+  const renderGroups = (items: InventoryItem[]) =>
+    [...groupBy(items, (i) => i.storage ?? "場所未設定").entries()]
+      .sort((a, b) => storageRank(a[0]) - storageRank(b[0]))
+      .map(([storage, rows]) => (
+        <section key={storage} aria-label={storage}>
+          <h2 className="mb-2 flex items-baseline gap-2 px-1">
+            <span className="text-[15px] font-bold">{storage}</span>
+            <span className="num text-[12px] text-ink-3">{rows.length}件</span>
+          </h2>
+          <ul className="card divide-y divide-line overflow-hidden">
+            {rows.map((i) => (
+              <li key={i.id}>
+                <StockRow item={i} days={daysOf(i)} stale={freshnessOf(i, today) === "stale"} onOpen={() => setEditing(i.id)} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ));
 
   return (
     <>
@@ -118,23 +147,56 @@ function Pantry() {
         </Empty>
       ) : (
         <div className="space-y-5">
-          {filter === "all" && !q && <FreshnessGauge items={inventory} today={today} planDay={weekday(today) === 0} onCheck={() => setChecking(true)} />}
-          {filter === "all" && !q && <StorageOverview items={inventory} daysOf={daysOf} />}
-          {groups.map(([storage, items]) => (
-            <section key={storage} aria-label={storage}>
-              <h2 className="mb-2 flex items-baseline gap-2 px-1">
-                <span className="text-[15px] font-bold">{storage}</span>
-                <span className="num text-[12px] text-ink-3">{items.length}件</span>
-              </h2>
-              <ul className="card divide-y divide-line overflow-hidden">
-                {items.map((i) => (
-                  <li key={i.id}>
-                    <StockRow item={i} days={daysOf(i)} stale={freshnessOf(i, today) === "stale"} onOpen={() => setEditing(i.id)} />
-                  </li>
-                ))}
-              </ul>
+          {focus && <FreshnessGauge items={inventory} today={today} planDay={weekday(today) === 0} onCheck={() => setChecking(true)} />}
+          {focus && (
+            <section aria-label="いま気にする物">
+              <h2 className="mb-2 px-1 text-[18px] font-bold">いま気にする物</h2>
+              {attention.length === 0 ? (
+                <p className="card flex items-center gap-2 p-4 text-[16px] font-medium text-ok">
+                  <Check className="size-5" strokeWidth={3} />
+                  今すぐ気にする物はありません
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {attention.map((i) => (
+                    <li key={i.id} className="card overflow-hidden">
+                      <StockRow item={i} days={daysOf(i)} stale={freshnessOf(i, today) === "stale"} onOpen={() => setEditing(i.id)} />
+                      <div className="grid grid-cols-3 gap-2 px-3 pb-3" role="group" aria-label={`${i.name}の状態`}>
+                        {QUICK.map(([st, label, cls]) => (
+                          <button
+                            key={st}
+                            type="button"
+                            aria-pressed={i.status === st}
+                            onClick={() => setStock(i.id, st)}
+                            className={clsx("tap min-h-12 rounded-2xl text-[16px] font-bold", i.status === st ? cls : "bg-surface-3 text-ink-2")}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
-          ))}
+          )}
+          {focus ? (
+            <details className="group">
+              <summary className="tap card flex min-h-14 cursor-pointer list-none items-center justify-between px-4 text-[16px] font-medium [&::-webkit-details-marker]:hidden">
+                <span>だいじょうぶな物</span>
+                <span className="num flex items-center gap-1 font-bold text-ok">
+                  {rest.length}品
+                  <ChevronRight className="size-5 transition-transform group-open:rotate-90" />
+                </span>
+              </summary>
+              <div className="mt-3 space-y-5">
+                <StorageOverview items={inventory} daysOf={daysOf} />
+                {renderGroups(rest)}
+              </div>
+            </details>
+          ) : (
+            renderGroups(list)
+          )}
         </div>
       )}
       <button
